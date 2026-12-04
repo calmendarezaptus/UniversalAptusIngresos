@@ -1,12 +1,13 @@
-import { useMemo, useState } from 'react'
-import { AlertTriangle, CheckCircle2, ChevronRight, Download, Search, X } from 'lucide-react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { CheckCircle2, ChevronRight, Download, ListTree, Search, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
-import { inputCls } from '@/lib/ui'
+import { inputCls, segCls } from '@/lib/ui'
 import {
-  agruparInconsistencias, coincide, descargar, facturasCsv, filtrarArbol, flattenFacturas, formatFecha, formatMoney, inconsistenciasCsv,
-  PROVEEDOR_LABEL, SEVERIDAD_LABEL, STATUS_LABEL, VIA_LABEL, type Factura, type IngresosResponse, type Montos, type Severidad,
+  abiertosIngresosHasta, agruparInconsistencias, coincide, descargar, dinero, dineroODash, facturasCsv, filasIngresos, filtrarArbol, flattenFacturas, formatFecha,
+  inconsistenciasCsv, NIVELES, PROVEEDOR_LABEL, SEVERIDAD_LABEL, STATUS_LABEL, sumarMontos, tipoCambio, VIA_LABEL,
+  type AbogadoMonto, type Factura, type IngresosResponse, type Montos, type Severidad,
 } from '@/lib/ingresos'
 
 const SEV_CLS: Record<Severidad, string> = {
@@ -15,196 +16,186 @@ const SEV_CLS: Record<Severidad, string> = {
   aviso: 'bg-slate-50 text-slate-600 border-slate-200',
 }
 const Sev = ({ s }: { s: Severidad }) => <span className={cn('text-[10px] font-semibold rounded px-1.5 py-0.5 border whitespace-nowrap', SEV_CLS[s] ?? SEV_CLS.aviso)}>{SEVERIDAD_LABEL[s] ?? s}</span>
-const num = 'tabular-nums text-right whitespace-nowrap'
-const th = 'py-1.5 pr-3 font-medium text-[11px] text-slate-500'
+const num = 'px-2 text-right tabular-nums whitespace-nowrap'
+const th = 'px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-500 text-left whitespace-nowrap'
+const marco = 'border border-slate-200 rounded-xl bg-white overflow-auto'
+const SinDesglose = () => <span title="Factura sin desglose por abogado: el honorario se asigna al responsable." className="ml-1.5 not-italic text-[9px] font-semibold uppercase rounded px-1 py-px border bg-amber-50 text-amber-800 border-amber-200">Sin desglose</span>
 
-function MontosCols({ m }: { m: Montos }) {
+const COLS_MONTOS: { k: keyof Montos; t: string; gasto?: boolean }[] = [
+  { k: 'honorarios_mxn', t: 'Honorarios' }, { k: 'iva_honorarios_mxn', t: 'IVA hon.' },
+  { k: 'gastos_mxn', t: 'Gastos', gasto: true }, { k: 'iva_gastos_mxn', t: 'IVA gastos', gasto: true }, { k: 'total_mxn', t: 'Total MXN' },
+]
+const colsDe = (soloHonorarios?: boolean) => COLS_MONTOS.filter(c => !(soloHonorarios && c.gasto))
+function MontosCols({ m, cols, dash = false, className }: { m: Montos; cols: typeof COLS_MONTOS; dash?: boolean; className?: string }) {
+  return <>{cols.map(c => <td key={c.k} className={cn(num, 'py-1', c.k === 'total_mxn' && 'font-semibold', className)}>{(dash ? dineroODash : dinero)(m[c.k] as number)}</td>)}</>
+}
+
+// ── Resumen: por responsable y por abogado, con su total al pie ──
+function TablaResumen<T extends Montos & { facturas: number }>({ titulo, columna, filas, cols, total, nombre }: { titulo: string; columna: string; filas: T[]; cols: typeof COLS_MONTOS; total: Montos; nombre: (f: T) => ReactNode }) {
   return (
-    <>
-      <td className={cn(num, 'py-1.5 pr-3')}>{formatMoney(m.honorarios_mxn)}</td>
-      <td className={cn(num, 'py-1.5 pr-3')}>{formatMoney(m.iva_honorarios_mxn)}</td>
-      <td className={cn(num, 'py-1.5 pr-3')}>{formatMoney(m.gastos_mxn)}</td>
-      <td className={cn(num, 'py-1.5 pr-3')}>{formatMoney(m.iva_gastos_mxn)}</td>
-      <td className={cn(num, 'py-1.5 font-semibold')}>{formatMoney(m.total_mxn)}</td>
-    </>
+    <section className="min-w-0">
+      <h2 className="text-xs font-semibold text-slate-700 mb-1">{titulo}</h2>
+      <div className={cn(marco, 'max-h-[calc(100vh-120px)]')}>
+        <table className="w-full min-w-[640px] text-xs">
+          <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_#e2e8f0]"><tr><th className={th}>{columna}</th><th className={cn(th, 'text-right')}>Facturas</th>{cols.map(c => <th key={c.k} className={cn(th, 'text-right')}>{c.t}</th>)}</tr></thead>
+          <tbody>
+            {filas.map((f, i) => (
+              <tr key={i} className="border-b border-slate-100 hover:bg-theme-light/60 text-slate-700">
+                <td className="px-2 py-1">{nombre(f)}</td><td className={cn(num, 'py-1')}>{f.facturas}</td><MontosCols m={f} cols={cols} />
+              </tr>
+            ))}
+          </tbody>
+          <tfoot className="sticky bottom-0 bg-slate-100 font-semibold text-slate-900 shadow-[0_-1px_0_#cbd5e1]">
+            <tr><td className="px-2 py-1.5">Total</td><td /><MontosCols m={total} cols={cols} className="py-1.5" /></tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
   )
 }
-const MontosHead = () => (
-  <>
-    <th className={cn(th, 'text-right')}>Honorarios</th><th className={cn(th, 'text-right')}>IVA hon.</th>
-    <th className={cn(th, 'text-right')}>Gastos</th><th className={cn(th, 'text-right')}>IVA gastos</th><th className={cn(th, 'text-right pr-0')}>Total MXN</th>
-  </>
-)
 
-// ── Resumen ──
 export function Resumen({ data }: { data: IngresosResponse }) {
-  const t = data.totales
-  const cards: [string, number][] = [['Honorarios', t.honorarios_mxn], ['IVA honorarios', t.iva_honorarios_mxn], ['Gastos', t.gastos_mxn], ['IVA gastos', t.iva_gastos_mxn]]
-  const conCuadre = !!data.cuadre && typeof data.cuadre.diferencia === 'number'
-  const cuadra = conCuadre && Math.abs(data.cuadre!.diferencia as number) < 0.01
-  // Con filtros que podan (responsable, abogado, moneda, desglose) los pagos del periodo ya no son los mostrados.
-  const filtrado = (data.conteos?.facturas_mostradas ?? data.conteos?.facturas) !== data.conteos?.facturas
+  const cols = colsDe(data.solo_honorarios)
+  const colsAbogado = COLS_MONTOS.filter(c => !c.gasto) // por abogado solo hay honorarios
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <div className="col-span-2 lg:col-span-1 border border-theme-border rounded-xl bg-theme-light p-4">
-          <p className="text-[11px] font-semibold text-theme-text">Total cobrado (MXN)</p>
-          <p className="text-2xl font-bold text-slate-900 tabular-nums">{formatMoney(t.total_mxn)}</p>
-          <p className="text-[11px] text-slate-500 mt-1">{filtrado
-            ? `${data.conteos?.facturas_mostradas ?? 0} de ${data.conteos?.facturas ?? 0} facturas del periodo`
-            : `${data.conteos?.pagos ?? 0} pagos · ${data.conteos?.facturas ?? 0} facturas`}</p>
-        </div>
-        {cards.map(([label, v]) => (
-          <div key={label} className="border border-slate-200 rounded-xl bg-white p-4">
-            <p className="text-[11px] font-semibold text-slate-500">{label}</p>
-            <p className="text-lg font-bold text-slate-900 tabular-nums">{formatMoney(v)}</p>
-          </div>
-        ))}
-      </div>
-      {data.cuadre && !conCuadre && (
-        <p className="text-xs rounded-lg border border-slate-200 bg-slate-50 p-2 text-slate-600">
-          {data.cuadre.nota || 'Con filtros el cuadre contra pagos no aplica.'} Lo mostrado: {formatMoney(data.cuadre.repartido_mxn)} MXN de {formatMoney(data.cuadre.cobrado_pagos_mxn)} MXN cobrados en el periodo.
-        </p>
-      )}
-      {data.cuadre && conCuadre && (
-        <p className={cn('text-xs rounded-lg border p-2 flex items-start gap-1.5', cuadra ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-red-200 bg-red-50 text-red-700')}>
-          {cuadra ? <CheckCircle2 className="w-3.5 h-3.5 mt-0.5 shrink-0" /> : <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />}
-          Cobrado en pagos: {formatMoney(data.cuadre.cobrado_pagos_mxn)} MXN · repartido: {formatMoney(data.cuadre.repartido_mxn)} MXN
-          {cuadra ? ' · cuadra.' : ` · diferencia ${formatMoney(data.cuadre.diferencia as number)} MXN.`}
-        </p>
-      )}
-
-      <div className="grid grid-cols-1 2xl:grid-cols-2 gap-4">
-        <section className="border border-slate-200 rounded-xl bg-white p-3 sm:p-4 min-w-0">
-          <h2 className="text-sm font-semibold text-slate-800 mb-2">Por responsable de facturación</h2>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[620px] text-xs">
-              <thead><tr className="text-left border-b border-slate-200"><th className={th}>Responsable</th><th className={cn(th, 'text-right')}>Facturas</th><MontosHead /></tr></thead>
-              <tbody className="divide-y divide-slate-100">
-                {data.responsables.map(r => (
-                  <tr key={r.responsable}><td className="py-1.5 pr-3">{r.responsable}</td><td className={cn(num, 'py-1.5 pr-3')}>{r.facturas}</td><MontosCols m={r} /></tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-        <section className="border border-slate-200 rounded-xl bg-white p-3 sm:p-4 min-w-0">
-          <h2 className="text-sm font-semibold text-slate-800 mb-2">Por abogado</h2>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[620px] text-xs">
-              <thead><tr className="text-left border-b border-slate-200"><th className={th}>Abogado</th><th className={cn(th, 'text-right')}>Facturas</th><MontosHead /></tr></thead>
-              <tbody className="divide-y divide-slate-100">
-                {data.resumen_abogados.map(a => (
-                  <tr key={a.abogado + a.sin_desglose}>
-                    <td className="py-1.5 pr-3">{a.abogado}{a.sin_desglose && <span className="ml-1 text-[10px] text-amber-700" title="Facturas sin desglose por abogado: el honorario se asigna al responsable.">(sin desglose)</span>}</td>
-                    <td className={cn(num, 'py-1.5 pr-3')}>{a.facturas}</td><MontosCols m={a} />
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      </div>
+    <div className="grid grid-cols-1 2xl:grid-cols-2 gap-3">
+      <TablaResumen titulo="Por responsable de facturación" columna="Responsable" filas={data.responsables} cols={cols} total={data.totales} nombre={f => f.responsable} />
+      <TablaResumen titulo="Por abogado (solo honorarios)" columna="Abogado" filas={data.resumen_abogados} cols={colsAbogado} total={sumarMontos(data.resumen_abogados)}
+        nombre={a => <span className={cn(a.sin_desglose && 'italic text-amber-800')}>{a.abogado}{a.sin_desglose && <SinDesglose />}</span>} />
     </div>
   )
 }
 
-// ── Detalle por factura ──
-function FacturaFila({ f }: { f: Factura }) {
-  const [open, setOpen] = useState(false)
-  const problemas = f.problemas_cfdi ?? []
+// ── Detalle: una sola tabla con encabezado y total general fijos ──
+const NIVEL_CLS = [
+  'bg-theme-from text-white font-bold text-[13px] hover:brightness-110',
+  'bg-slate-200 text-slate-900 font-semibold hover:bg-slate-300/70',
+  'bg-slate-100 text-slate-800 font-semibold hover:bg-slate-200/70',
+]
+const sangria = (nivel: number) => ({ paddingLeft: 6 + nivel * 20 })
+
+function Chevron({ abierto, onToggle }: { abierto: boolean; onToggle: () => void }) {
   return (
-    <>
-      <tr className="align-top hover:bg-slate-50/60 cursor-pointer" onClick={() => setOpen(o => !o)}>
-        <td className="py-1.5 pr-3 whitespace-nowrap">
-          <button type="button" aria-expanded={open} className="inline-flex items-center gap-1 font-medium text-slate-800" onClick={e => { e.stopPropagation(); setOpen(o => !o) }}>
-            <ChevronRight className={cn('w-3.5 h-3.5 text-slate-400 transition-transform', open && 'rotate-90')} />{f.factura}
-          </button>
-          <span className="block pl-[18px] text-[10px] text-slate-500">{formatFecha(f.fecha)} · {STATUS_LABEL[f.status] ?? f.status}</span>
-        </td>
-        <td className={cn(num, 'py-1.5 pr-3')}>{formatMoney(f.cobrado_nativo)} <span className="text-[10px] text-slate-500">{f.moneda}</span></td>
-        <MontosCols m={f.montos} />
-        <td className="py-1.5 pl-3">
-          {f.cfdi ? <span className="text-[10px] font-semibold rounded px-1.5 py-0.5 border bg-emerald-50 text-emerald-800 border-emerald-200">{[f.cfdi.serie, f.cfdi.folio].filter(Boolean).join('-') || 'CFDI'}</span>
-            : f.cfdi_aplica === false ? <span className="text-[10px] text-slate-400" title={f.cfdi_motivo ?? ''}>No aplica</span> : null}
-          {problemas.map(p => <span key={p.tipo} className="ml-1"><Sev s={p.severidad} /></span>)}
-        </td>
-      </tr>
-      {open && (
-        <tr>
-          <td colSpan={8} className="pb-3 pl-[18px]">
-            <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-2 space-y-2 text-[11px] text-slate-600">
-              <p>Total factura {formatMoney(f.total_factura)} {f.moneda} · detalle: {VIA_LABEL[f.via] ?? f.via}{f.prebill_id ? ` (Prebill #${f.prebill_id})` : ''}</p>
-              {!!f.pagos.length && <p>Pagos: {f.pagos.map(p => `#${p.numero} ${formatFecha(p.fecha)} ${formatMoney(p.aplicado)} ${p.moneda} = ${formatMoney(p.mxn)} MXN`).join(' · ')}</p>}
-              {!!f.abogados.length && (
-                <table className="w-full min-w-[560px]"><tbody>
-                  {f.abogados.map(a => <tr key={a.abogado}><td className="py-0.5 pr-3">{a.abogado}{a.sin_desglose ? ' (sin desglose)' : ''}</td><MontosCols m={a} /></tr>)}
-                </tbody></table>
-              )}
-              {[...problemas.map(p => `${p.descripcion}${p.detalle ? ` (${p.detalle})` : ''}`), ...(f.banderas ?? []).filter(b => !problemas.some(p => p.tipo === b))].map(t => <p key={t} className="text-amber-800">• {t}</p>)}
-            </div>
-          </td>
-        </tr>
-      )}
-    </>
+    <button type="button" aria-expanded={abierto} aria-label={abierto ? 'Cerrar' : 'Abrir'} className="inline-flex shrink-0" onClick={e => { e.stopPropagation(); onToggle() }}>
+      <ChevronRight className={cn('w-3.5 h-3.5 opacity-70 transition-transform', abierto && 'rotate-90')} />
+    </button>
+  )
+}
+
+function FilaFactura({ f, abierto, onToggle, cols }: { f: Factura; abierto: boolean; onToggle: () => void; cols: typeof COLS_MONTOS }) {
+  const problemas = f.problemas_cfdi ?? []
+  const cfdi = f.cfdi ? [f.cfdi.serie, f.cfdi.folio].filter(Boolean).join('-') || 'CFDI' : null
+  return (
+    <tr className="bg-white hover:bg-theme-light/60 border-b border-slate-100 text-slate-800 cursor-pointer" onClick={onToggle}>
+      <td className="py-1 pr-2" style={sangria(3)}>
+        <span className="flex items-center gap-1.5 min-w-0">
+          <Chevron abierto={abierto} onToggle={onToggle} />
+          <span className="font-semibold whitespace-nowrap">{f.factura}</span>
+          <span className="text-[11px] text-slate-500 whitespace-nowrap">{formatFecha(f.fecha)} · {STATUS_LABEL[f.status] ?? f.status}</span>
+          {cfdi && <span title="Folio CFDI" className="text-[10px] font-semibold rounded px-1.5 py-px bg-theme-light text-theme-text whitespace-nowrap">CFDI {cfdi}</span>}
+          {!f.cfdi && f.cfdi_aplica === false && <span className="text-[10px] text-slate-400 whitespace-nowrap" title={f.cfdi_motivo ?? ''}>CFDI no aplica</span>}
+          {f.tiene_sin_desglose && <SinDesglose />}
+          {problemas.map(p => <span key={p.tipo} title={p.descripcion}><Sev s={p.severidad} /></span>)}
+        </span>
+      </td>
+      <td className={cn(num, 'py-1')}>{dinero(f.cobrado_nativo)} <span className="text-[10px] text-slate-400">{f.moneda}</span></td>
+      <MontosCols m={f.montos} cols={cols} dash />
+    </tr>
+  )
+}
+
+function FilaAbogado({ a, f, cols }: { a: AbogadoMonto; f: Factura; cols: typeof COLS_MONTOS }) {
+  const tc = tipoCambio(f)
+  return (
+    <tr className={cn('bg-slate-50/70 border-b border-slate-100 text-[11px]', a.sin_desglose ? 'italic text-amber-800' : 'text-slate-600')}>
+      <td className="py-0.5 pr-2" style={sangria(4.4)}>{a.abogado}{a.sin_desglose && <SinDesglose />}</td>
+      <td className={cn(num, 'py-0.5')} title={tc && f.moneda !== 'MXN' ? `TC ${tc.toFixed(4)}` : undefined}>
+        {tc ? <>{dinero(a.total_mxn / tc)} <span className="text-[10px] opacity-60">{f.moneda}</span></> : '—'}
+      </td>
+      <MontosCols m={a} cols={cols} dash className="py-0.5" />
+    </tr>
+  )
+}
+
+function FilaPagos({ f, span }: { f: Factura; span: number }) {
+  const tc = tipoCambio(f)
+  const problemas = f.problemas_cfdi ?? []
+  const extra = [...problemas.map(p => `${p.descripcion}${p.detalle ? ` (${p.detalle})` : ''}`), ...(f.banderas ?? []).filter(b => !problemas.some(p => p.tipo === b))]
+  return (
+    <tr className="bg-slate-50/70 border-b border-slate-200 text-[11px] text-slate-500">
+      <td colSpan={span} className="pb-1.5 pt-0.5 pr-2" style={sangria(4.4)}>
+        <span>Detalle: {VIA_LABEL[f.via] ?? f.via}{f.prebill_id ? ` (Prebill #${f.prebill_id})` : ''}</span>
+        <span> · Total factura {dinero(f.total_factura)} {f.moneda}{tc && f.moneda !== 'MXN' ? ` · TC ${tc.toFixed(4)}` : ''}</span>
+        {!!f.pagos.length && <span> · Pagos: {f.pagos.map(p => `${p.numero} ${formatFecha(p.fecha)} ${dinero(p.aplicado)} ${p.moneda}${p.moneda !== 'MXN' ? ` = ${dinero(p.mxn)} MXN` : ''}`).join(' · ')}</span>}
+        {!f.abogados.length && <span className="italic"> · Sin desglose por abogado (factura solo de gastos)</span>}
+        {extra.map(t => <span key={t} className="block text-amber-800">• {t}</span>)}
+      </td>
+    </tr>
   )
 }
 
 export function Detalle({ data }: { data: IngresosResponse }) {
   const [texto, setTexto] = useState('')
-  const [open, setOpen] = useState<Set<string>>(() => new Set(data.arbol.flatMap(m => m.responsables.map(r => `${m.moneda_factura}|${r.responsable}`))))
   const arbol = useMemo(() => filtrarArbol(data.arbol, texto), [data.arbol, texto])
-  const toggle = (k: string) => setOpen(s => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n })
+  const [nivel, setNivel] = useState<number | null>(3)
+  const [open, setOpen] = useState<Set<string>>(() => abiertosIngresosHasta(data.arbol, 3))
+  // Al buscar se vuelve al nivel elegido (si se abrió a mano, se conserva lo abierto).
+  useEffect(() => { if (nivel !== null) setOpen(abiertosIngresosHasta(arbol, nivel)) }, [arbol]) // eslint-disable-line react-hooks/exhaustive-deps
+  const verHasta = (n: number) => { setNivel(n); setOpen(abiertosIngresosHasta(arbol, n)) }
+  const toggle = (k: string) => { setNivel(null); setOpen(s => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n }) }
+  const filas = useMemo(() => filasIngresos(arbol, open), [arbol, open])
   const buscando = !!texto.trim()
   const facturas = useMemo(() => flattenFacturas(data).filter(f => !buscando || coincide(texto, f.cliente, f.factura, ...f.abogados.map(a => a.abogado))), [data, texto, buscando])
+  const cols = colsDe(data.solo_honorarios)
+  const span = 2 + cols.length
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       <div className="flex flex-wrap gap-2 items-center justify-between">
-        <div className="relative flex-1 min-w-[220px] max-w-md">
-          <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-          <Input className={cn(inputCls, 'pl-8 pr-8')} placeholder="Buscar cliente, factura o abogado" value={texto} onChange={e => setTexto(e.target.value)} aria-label="Buscar" />
-          {texto && <button type="button" aria-label="Borrar búsqueda" className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400" onClick={() => setTexto('')}><X className="w-4 h-4" /></button>}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-72">
+            <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <Input className={cn(inputCls, 'h-8 pl-8 pr-8')} placeholder="Buscar cliente, factura o abogado" value={texto} onChange={e => setTexto(e.target.value)} aria-label="Buscar" />
+            {texto && <button type="button" aria-label="Borrar búsqueda" className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400" onClick={() => setTexto('')}><X className="w-4 h-4" /></button>}
+          </div>
+          <div className="flex items-center gap-1 bg-slate-50 p-0.5 rounded-lg border border-slate-200" role="group" aria-label="Ver hasta">
+            <span className="pl-2 pr-1 text-[11px] text-slate-500 flex items-center gap-1"><ListTree className="w-3.5 h-3.5" />Ver hasta</span>
+            {NIVELES.map((label, n) => <button key={label} type="button" aria-pressed={nivel === n} className={segCls(nivel === n)} onClick={() => verHasta(n)}>{label}</button>)}
+          </div>
         </div>
         <Button variant="outline" size="sm" className="h-8 gap-1.5 border-slate-200" disabled={!facturas.length}
           onClick={() => descargar(`Ingresos-${data.periodo.desde}-${data.periodo.hasta}.csv`, facturasCsv(facturas))}><Download className="w-3.5 h-3.5" />CSV ({facturas.length} facturas)</Button>
       </div>
-      {buscando && <p className="text-[11px] text-slate-500">La búsqueda solo oculta facturas; los subtotales son los del periodo completo.</p>}
-      {!arbol.length && <p className="text-sm text-slate-500">{buscando ? 'Ninguna factura coincide.' : 'No hay cobros en este periodo.'}</p>}
-      {arbol.map(m => (
-        <section key={m.moneda_factura} className="border border-slate-200 rounded-xl bg-white overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-slate-50 border-b border-slate-200">
-            <h3 className="text-sm font-semibold text-slate-800">Facturas en {m.moneda_factura}</h3>
-            <span className="text-sm font-semibold tabular-nums">{formatMoney(m.subtotal.total_mxn)} MXN</span>
-          </div>
-          <div className="divide-y divide-slate-200">
-            {m.responsables.map(r => {
-              const k = `${m.moneda_factura}|${r.responsable}`
-              return (
-                <div key={k}>
-                  <button type="button" aria-expanded={open.has(k)} onClick={() => toggle(k)} className="w-full flex items-center justify-between gap-2 px-3 py-2 hover:bg-theme-light/60 text-left">
-                    <span className="flex items-center gap-2 font-medium text-slate-800"><ChevronRight className={cn('w-4 h-4 text-slate-400 transition-transform', open.has(k) && 'rotate-90')} />{r.responsable}
-                      <span className="text-[11px] font-normal text-slate-500">{r.clientes.length} cliente(s)</span></span>
-                    <span className="text-sm tabular-nums">{formatMoney(r.subtotal.total_mxn)} MXN</span>
-                  </button>
-                  {open.has(k) && (
-                    <div className="px-3 pb-3 overflow-x-auto">
-                      <table className="w-full min-w-[900px] text-xs">
-                        <thead><tr className="text-left border-b border-slate-200"><th className={th}>Factura</th><th className={cn(th, 'text-right')}>Cobrado</th><MontosHead /><th className={cn(th, 'pl-3')}>CFDI</th></tr></thead>
-                        {r.clientes.map(c => (
-                          <tbody key={c.cliente_id ?? c.cliente} className="divide-y divide-slate-100">
-                            <tr className="bg-slate-50/70"><td colSpan={2} className="py-1.5 pr-3 font-semibold text-slate-700">{c.cliente}</td><MontosCols m={c.subtotal} /><td /></tr>
-                            {c.facturas.map(f => <FacturaFila key={f.zoho_invoice_id ?? f.factura} f={f} />)}
-                          </tbody>
-                        ))}
-                      </table>
-                    </div>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        </section>
-      ))}
+      {!arbol.length ? <p className="text-sm text-slate-500">{buscando ? 'Ninguna factura coincide.' : 'No hay cobros en este periodo.'}</p> : (
+        <div className={cn(marco, 'max-h-[calc(100vh-120px)] min-h-[320px]')}>
+          <table className="w-full min-w-[1050px] table-fixed text-xs">
+            <colgroup><col /><col className="w-[150px]" />{cols.map(c => <col key={c.k} className={c.k === 'total_mxn' ? 'w-[140px]' : 'w-[125px]'} />)}</colgroup>
+            <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_#e2e8f0]">
+              <tr><th className={th}>Concepto</th><th className={cn(th, 'text-right')}>Cobrado (moneda fact.)</th>{cols.map(c => <th key={c.k} className={cn(th, 'text-right')}>{c.t}</th>)}</tr>
+            </thead>
+            <tbody>
+              {filas.map(fila => {
+                if (fila.tipo === 'grupo') return (
+                  <tr key={fila.key} className={cn('cursor-pointer select-none', NIVEL_CLS[fila.nivel])} onClick={() => toggle(fila.key)}>
+                    <td className="py-1 pr-2" style={sangria(fila.nivel)}>
+                      <span className="flex items-center gap-1.5 min-w-0"><Chevron abierto={fila.abierto} onToggle={() => toggle(fila.key)} />
+                        <span className="truncate">{fila.nombre}</span><span className="shrink-0 text-[10px] font-normal opacity-60">{fila.facturas}</span></span>
+                    </td>
+                    <td />
+                    <MontosCols m={fila.subtotal} cols={cols} dash />
+                  </tr>
+                )
+                if (fila.tipo === 'factura') return <FilaFactura key={fila.key} f={fila.f} abierto={fila.abierto} onToggle={() => toggle(fila.key)} cols={cols} />
+                if (fila.tipo === 'abogado') return <FilaAbogado key={fila.key} a={fila.a} f={fila.f} cols={cols} />
+                return <FilaPagos key={fila.key} f={fila.f} span={span} />
+              })}
+            </tbody>
+            <tfoot className="sticky bottom-0 bg-slate-100 font-semibold text-slate-900 shadow-[0_-1px_0_#cbd5e1]">
+              <tr><td className="px-2 py-1.5">Total general{buscando && <span className="ml-1 text-[10px] font-normal text-slate-500">(del periodo; la búsqueda solo oculta facturas)</span>}</td><td />
+                <MontosCols m={data.totales} cols={cols} className="py-1.5" /></tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
     </div>
   )
 }

@@ -131,6 +131,83 @@ export function filtrarArbol(arbol: NodoMoneda[], texto: string): NodoMoneda[] {
   })).filter(m => m.responsables.length)
 }
 
+// ── Una sola tabla como el Reporte 03 original: Moneda → Responsable → Cliente → Factura → abogados ──
+// Las claves no repiten aunque un cliente o una factura aparezcan con dos responsables.
+export const NIVELES = ['Moneda', 'Responsable', 'Cliente', 'Factura', 'Abogados'] as const
+export type FilaIngreso =
+  | { tipo: 'grupo'; key: string; nivel: 0 | 1 | 2; nombre: string; subtotal: Montos; facturas: number; abierto: boolean }
+  | { tipo: 'factura'; key: string; nivel: 3; f: Factura; abierto: boolean }
+  | { tipo: 'abogado'; key: string; nivel: 4; a: AbogadoMonto; f: Factura }
+  | { tipo: 'pagos'; key: string; nivel: 4; f: Factura }
+
+const facturasDe = (r: NodoResponsable) => r.clientes.reduce((s, c) => s + c.facturas.length, 0)
+const claves = (m: NodoMoneda, r?: NodoResponsable, c?: NodoCliente, f?: Factura) => [
+  'm:' + m.moneda_factura, r && 'r:' + r.responsable, c && 'c:' + (c.cliente_id ?? c.cliente), f && 'f:' + (f.zoho_invoice_id ?? f.factura),
+].filter(Boolean).join('|')
+
+export function filasIngresos(arbol: NodoMoneda[], abiertos: Set<string>): FilaIngreso[] {
+  const out: FilaIngreso[] = []
+  for (const m of arbol) {
+    const km = claves(m)
+    out.push({ tipo: 'grupo', key: km, nivel: 0, nombre: `Facturas en ${m.moneda_factura}`, subtotal: m.subtotal, facturas: m.responsables.reduce((s, r) => s + facturasDe(r), 0), abierto: abiertos.has(km) })
+    if (!abiertos.has(km)) continue
+    for (const r of m.responsables) {
+      const kr = claves(m, r)
+      out.push({ tipo: 'grupo', key: kr, nivel: 1, nombre: r.responsable, subtotal: r.subtotal, facturas: facturasDe(r), abierto: abiertos.has(kr) })
+      if (!abiertos.has(kr)) continue
+      for (const c of r.clientes) {
+        const kc = claves(m, r, c)
+        out.push({ tipo: 'grupo', key: kc, nivel: 2, nombre: c.cliente, subtotal: c.subtotal, facturas: c.facturas.length, abierto: abiertos.has(kc) })
+        if (!abiertos.has(kc)) continue
+        for (const f of c.facturas) {
+          const kf = claves(m, r, c, f)
+          out.push({ tipo: 'factura', key: kf, nivel: 3, f, abierto: abiertos.has(kf) })
+          if (!abiertos.has(kf)) continue
+          f.abogados.forEach((a, i) => out.push({ tipo: 'abogado', key: `${kf}|a:${i}`, nivel: 4, a, f }))
+          out.push({ tipo: 'pagos', key: `${kf}|pagos`, nivel: 4, f })
+        }
+      }
+    }
+  }
+  return out
+}
+
+// "Ver hasta": 0 = monedas, 1 = responsables, 2 = clientes, 3 = facturas, 4 = abogados de cada factura.
+export function abiertosIngresosHasta(arbol: NodoMoneda[], hasta: number): Set<string> {
+  const s = new Set<string>()
+  for (const m of arbol) {
+    if (hasta > 0) s.add(claves(m))
+    for (const r of m.responsables) {
+      if (hasta > 1) s.add(claves(m, r))
+      for (const c of r.clientes) {
+        if (hasta > 2) s.add(claves(m, r, c))
+        if (hasta > 3) for (const f of c.facturas) s.add(claves(m, r, c, f))
+      }
+    }
+  }
+  return s
+}
+
+// Tipo de cambio de la factura: el del CFDI si lo trae; si no, el implícito de sus pagos (MXN / aplicado).
+// MXN = 1. null si no se puede saber.
+export function tipoCambio(f: Factura): number | null {
+  if (f.moneda === 'MXN') return 1
+  const tc = Number((f.cfdi as { tipo_cambio?: unknown } | null | undefined)?.tipo_cambio)
+  if (Number.isFinite(tc) && tc > 0) return tc
+  const aplicado = f.pagos.reduce((s, p) => s + (Number(p.aplicado) || 0), 0)
+  const mxn = f.pagos.reduce((s, p) => s + (Number(p.mxn) || 0), 0)
+  return aplicado > 0 && mxn > 0 ? mxn / aplicado : null
+}
+
+// Pie del resumen por abogado (la API no lo trae).
+export function sumarMontos(filas: Montos[]): Montos {
+  const r2 = (n: number) => Math.round(n * 100) / 100
+  return filas.reduce<Montos>((t, f) => ({
+    moneda: 'MXN', honorarios_mxn: r2(t.honorarios_mxn + f.honorarios_mxn), iva_honorarios_mxn: r2(t.iva_honorarios_mxn + f.iva_honorarios_mxn),
+    gastos_mxn: r2(t.gastos_mxn + f.gastos_mxn), iva_gastos_mxn: r2(t.iva_gastos_mxn + f.iva_gastos_mxn), total_mxn: r2(t.total_mxn + f.total_mxn),
+  }), { moneda: 'MXN', honorarios_mxn: 0, iva_honorarios_mxn: 0, gastos_mxn: 0, iva_gastos_mxn: 0, total_mxn: 0 })
+}
+
 // ── Inconsistencias ──
 export const SEVERIDAD_ORDEN: Severidad[] = ['error', 'revisar', 'aviso']
 export const SEVERIDAD_LABEL: Record<Severidad, string> = { error: 'Error', revisar: 'Revisar', aviso: 'Aviso' }
@@ -154,6 +231,9 @@ export function formatMoney(n: number, moneda?: string) {
   const s = (Number(n) || 0).toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   return moneda ? `${s} ${moneda}` : s
 }
+// Como el original: "$1,234.56" (signo después del $) y "—" para cero en el árbol (no aplica).
+export const dinero = (n: number) => '$' + formatMoney(n)
+export const dineroODash = (n: number) => (Math.abs(Number(n) || 0) < 0.005 ? '—' : dinero(n))
 export function formatFecha(isoDate: string) {
   const [y, m, d] = (isoDate || '').slice(0, 10).split('-')
   return y && m && d ? `${d}/${m}/${y}` : isoDate

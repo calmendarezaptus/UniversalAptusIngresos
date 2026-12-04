@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { cn } from './utils'
 
 // Mismos temas que las capturas. El de omisión es Violeta, el del proyecto Consolidado
 // (Tiempos: Navy Blue; Gastos: Turquesa; Honorarios fijos: Ámbar).
@@ -31,3 +32,6 @@ export const triggerCls = 'min-w-0 flex-1 justify-between border-slate-200 bg-wh
 export const refreshBtnCls = 'shrink-0 w-9 h-9 rounded-full border border-slate-200 bg-white flex items-center justify-center hover:bg-slate-50 transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-sm'
 export const gradientBtnCls = 'bg-gradient-to-r from-theme-from to-theme-to hover:from-theme-to hover:to-theme-from text-white'
 export const inputCls = 'bg-white border-slate-200 hover:border-slate-300 focus:border-theme-from focus:ring-1 focus:ring-theme-from/30 transition-all h-9 rounded-lg shadow-sm text-slate-700 text-sm'
+// Botones segmentados (periodo, niveles, pestañas).
+export const segCls = (active: boolean) => cn('px-2.5 h-7 text-xs font-semibold rounded-md transition-all whitespace-nowrap',
+  active ? 'bg-white text-theme-text shadow-sm border border-slate-200' : 'text-slate-500 hover:bg-theme-light border border-transparent')

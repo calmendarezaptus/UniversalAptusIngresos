@@ -83,3 +83,35 @@ test('getIngresos: { listo: false } para reintentar; errores con mensaje', async
     await assert.rejects(lib.getIngresos('1', lib.filtrosIniciales()), /inesperada/)
   } finally { globalThis.fetch = original }
 })
+
+test('tabla única: filas visibles y "ver hasta" cada nivel; abogados y pagos bajo la factura abierta', () => {
+  const filas = n => lib.filasIngresos(data.arbol, lib.abiertosIngresosHasta(data.arbol, n))
+  assert.deepEqual(filas(0).map(f => f.nombre), ['Facturas en MXN', 'Facturas en USD'])
+  assert.deepEqual(filas(0).map(f => f.facturas), [1, 1])
+  assert.deepEqual(filas(2).map(f => f.nivel), [0, 1, 2, 0, 1, 2])
+  assert.deepEqual(filas(3).filter(f => f.tipo === 'factura').map(f => f.f.factura), ['INV-1', 'INV-2'])
+  const todo = filas(4)
+  assert.deepEqual(todo.filter(f => f.tipo === 'abogado').map(f => f.a.abogado), ['José Pérez']) // INV-2 no trae abogados
+  assert.equal(todo.filter(f => f.tipo === 'pagos').length, 2)
+  assert.equal(new Set(todo.map(f => f.key)).size, todo.length)
+  // Cerrar una moneda oculta todo lo de abajo.
+  const ab = lib.abiertosIngresosHasta(data.arbol, 4); ab.delete('m:MXN')
+  assert.deepEqual(lib.filasIngresos(data.arbol, ab).slice(0, 2).map(f => f.tipo === 'grupo' ? f.nombre : f.tipo), ['Facturas en MXN', 'Facturas en USD'])
+})
+
+test('tipo de cambio: MXN = 1, el del CFDI si viene, si no el de los pagos; sin pagos = null', () => {
+  assert.equal(lib.tipoCambio(factura({})), 1)
+  const usd = factura({ moneda: 'USD', pagos: [{ numero: '1', fecha: 'x', aplicado: 100, moneda: 'USD', mxn: 1850 }, { numero: '2', fecha: 'x', aplicado: 50, moneda: 'USD', mxn: 1000 }] })
+  assert.equal(lib.tipoCambio(usd), 19)
+  assert.equal(lib.tipoCambio({ ...usd, cfdi: { tipo_cambio: 18.5 } }), 18.5)
+  assert.equal(lib.tipoCambio({ ...usd, pagos: [] }), null)
+})
+
+test('dinero, "—" para cero y suma del resumen por abogado', () => {
+  assert.equal(lib.dinero(1234567.891), '$1,234,567.89')
+  assert.equal(lib.dinero(-5), '$-5.00')
+  assert.equal(lib.dineroODash(0), '—')
+  assert.equal(lib.dineroODash(0.001), '—')
+  assert.equal(lib.dineroODash(0.01), '$0.01')
+  assert.deepEqual(lib.sumarMontos([m(0.1, { gastos_mxn: 0.2 }), m(0.2)]), { moneda: 'MXN', honorarios_mxn: 0.3, iva_honorarios_mxn: 0, gastos_mxn: 0.2, iva_gastos_mxn: 0, total_mxn: 0.3 })
+})
