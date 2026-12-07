@@ -266,15 +266,19 @@ export function facturasCsv(rows: FilaFactura[]): string {
     'Abogado', 'Sin desglose', 'Honorarios MXN', 'IVA honorarios MXN', 'Gastos MXN', 'IVA gastos MXN', 'Total MXN', 'CFDI', 'Banderas'], out)
 }
 
+// Las dos tablas del resumen en un archivo: por responsable y por abogado, cada una con su total.
+export function resumenCsv(data: Pick<IngresosResponse, 'responsables' | 'resumen_abogados' | 'totales'>): string {
+  const fila = (seccion: string, nombre: string, sinDesglose: boolean, facturas: number | string, m: Montos) =>
+    [seccion, nombre, sinDesglose ? 'Sí' : '', facturas, m.honorarios_mxn, m.iva_honorarios_mxn, m.gastos_mxn, m.iva_gastos_mxn, m.total_mxn]
+  return csv(['Sección', 'Nombre', 'Sin desglose', 'Facturas', 'Honorarios MXN', 'IVA honorarios MXN', 'Gastos MXN', 'IVA gastos MXN', 'Total MXN'], [
+    ...data.responsables.map(r => fila('Por responsable', r.responsable, false, r.facturas, r)),
+    fila('Por responsable', 'Total', false, '', data.totales),
+    ...data.resumen_abogados.map(a => fila('Por abogado', a.abogado, a.sin_desglose, a.facturas, a)),
+    fila('Por abogado', 'Total', false, '', sumarMontos(data.resumen_abogados)),
+  ])
+}
+
 export function inconsistenciasCsv(list: Inconsistencia[]): string {
   return csv(['Severidad', 'Tipo', 'Descripción', 'Factura', 'Cliente', 'Detalle'],
     list.map(i => [SEVERIDAD_LABEL[i.severidad] ?? i.severidad, i.tipo, i.descripcion, i.factura ?? '', i.cliente ?? '', i.detalle ?? '']))
-}
-
-export function descargar(nombre: string, contenido: string) {
-  const blob = new Blob([contenido], { type: 'text/csv;charset=utf-8' })
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob); a.download = nombre
-  document.body.appendChild(a); a.click(); a.remove()
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }

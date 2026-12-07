@@ -115,3 +115,17 @@ test('dinero, "—" para cero y suma del resumen por abogado', () => {
   assert.equal(lib.dineroODash(0.01), '$0.01')
   assert.deepEqual(lib.sumarMontos([m(0.1, { gastos_mxn: 0.2 }), m(0.2)]), { moneda: 'MXN', honorarios_mxn: 0.3, iva_honorarios_mxn: 0, gastos_mxn: 0.2, iva_gastos_mxn: 0, total_mxn: 0.3 })
 })
+
+test('CSV del resumen: responsables y abogados, cada uno con su total', () => {
+  const m = (t, extra = {}) => ({ moneda: 'MXN', honorarios_mxn: t, iva_honorarios_mxn: t * 0.16, gastos_mxn: 0, iva_gastos_mxn: 0, total_mxn: Math.round(t * 116) / 100, ...extra })
+  const data = {
+    totales: m(300), responsables: [{ responsable: 'Ana Socia', facturas: 2, ...m(300) }],
+    resumen_abogados: [{ abogado: 'Luis', sin_desglose: false, facturas: 1, ...m(100) }, { abogado: 'Ana Socia', sin_desglose: true, facturas: 1, ...m(200) }],
+  }
+  const lineas = lib.resumenCsv(data).replace('﻿', '').split('\r\n')
+  assert.equal(lineas[0], 'Sección,Nombre,Sin desglose,Facturas,Honorarios MXN,IVA honorarios MXN,Gastos MXN,IVA gastos MXN,Total MXN')
+  assert.equal(lineas[1], 'Por responsable,Ana Socia,,2,300,48,0,0,348')
+  assert.equal(lineas[2], 'Por responsable,Total,,,300,48,0,0,348')
+  assert.equal(lineas[4], 'Por abogado,Ana Socia,Sí,1,200,32,0,0,232')
+  assert.equal(lineas[5], 'Por abogado,Total,,,300,48,0,0,348')
+})

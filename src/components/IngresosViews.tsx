@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { CheckCircle2, ChevronRight, Download, ListTree, Search, X } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { CheckCircle2, ChevronRight, ListTree, Search, X } from 'lucide-react'
+import { BotonCsv } from '@/components/Exportar'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { inputCls, segCls } from '@/lib/ui'
 import {
-  abiertosIngresosHasta, agruparInconsistencias, coincide, descargar, dinero, dineroODash, facturasCsv, filasIngresos, filtrarArbol, flattenFacturas, formatFecha,
-  inconsistenciasCsv, NIVELES, PROVEEDOR_LABEL, SEVERIDAD_LABEL, STATUS_LABEL, sumarMontos, tipoCambio, VIA_LABEL,
+  abiertosIngresosHasta, agruparInconsistencias, coincide, dinero, dineroODash, facturasCsv, filasIngresos, filtrarArbol, flattenFacturas, formatFecha,
+  inconsistenciasCsv, NIVELES, PROVEEDOR_LABEL, resumenCsv, SEVERIDAD_LABEL, STATUS_LABEL, sumarMontos, tipoCambio, VIA_LABEL,
   type AbogadoMonto, type Factura, type IngresosResponse, type Montos, type Severidad,
 } from '@/lib/ingresos'
 
@@ -58,10 +58,15 @@ export function Resumen({ data }: { data: IngresosResponse }) {
   const cols = colsDe(data.solo_honorarios)
   const colsAbogado = COLS_MONTOS.filter(c => !c.gasto) // por abogado solo hay honorarios
   return (
-    <div className="grid grid-cols-1 2xl:grid-cols-2 gap-3">
+    <div className="space-y-2">
+    <div className="flex justify-end print:hidden">
+      <BotonCsv nombre={`Ingresos resumen ${data.periodo.desde} ${data.periodo.hasta}`} csv={() => resumenCsv(data)} />
+    </div>
+    <div className="grid grid-cols-1 2xl:grid-cols-2 print:grid-cols-1 gap-3">
       <TablaResumen titulo="Por responsable de facturación" columna="Responsable" filas={data.responsables} cols={cols} total={data.totales} nombre={f => f.responsable} />
       <TablaResumen titulo="Por abogado (solo honorarios)" columna="Abogado" filas={data.resumen_abogados} cols={colsAbogado} total={sumarMontos(data.resumen_abogados)}
         nombre={a => <span className={cn(a.sin_desglose && 'italic text-amber-800')}>{a.abogado}{a.sin_desglose && <SinDesglose />}</span>} />
+    </div>
     </div>
   )
 }
@@ -150,7 +155,7 @@ export function Detalle({ data }: { data: IngresosResponse }) {
   const span = 2 + cols.length
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap gap-2 items-center justify-between">
+      <div className="flex flex-wrap gap-2 items-center justify-between print:hidden">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative w-72">
             <Search className="w-4 h-4 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -162,8 +167,7 @@ export function Detalle({ data }: { data: IngresosResponse }) {
             {NIVELES.map((label, n) => <button key={label} type="button" aria-pressed={nivel === n} className={segCls(nivel === n)} onClick={() => verHasta(n)}>{label}</button>)}
           </div>
         </div>
-        <Button variant="outline" size="sm" className="h-8 gap-1.5 border-slate-200" disabled={!facturas.length}
-          onClick={() => descargar(`Ingresos-${data.periodo.desde}-${data.periodo.hasta}.csv`, facturasCsv(facturas))}><Download className="w-3.5 h-3.5" />CSV ({facturas.length} facturas)</Button>
+        <BotonCsv nombre={`Ingresos detalle ${data.periodo.desde} ${data.periodo.hasta}`} csv={() => facturasCsv(facturas)} disabled={!facturas.length}>CSV ({facturas.length} facturas)</BotonCsv>
       </div>
       {!arbol.length ? <p className="text-sm text-slate-500">{buscando ? 'Ninguna factura coincide.' : 'No hay cobros en este periodo.'}</p> : (
         <div className={cn(marco, 'max-h-[calc(100vh-120px)] min-h-[320px]')}>
@@ -223,8 +227,7 @@ export function Conciliacion({ data }: { data: IngresosResponse }) {
       <section className="border border-slate-200 rounded-xl bg-white p-3 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <h2 className="text-sm font-semibold text-slate-800">Inconsistencias ({data.inconsistencias?.length ?? 0})</h2>
-          <Button variant="outline" size="sm" className="h-8 gap-1.5 border-slate-200" disabled={!lista.length}
-            onClick={() => descargar(`Inconsistencias-${data.periodo.desde}-${data.periodo.hasta}.csv`, inconsistenciasCsv(lista))}><Download className="w-3.5 h-3.5" />CSV</Button>
+          <BotonCsv nombre={`Ingresos inconsistencias ${data.periodo.desde} ${data.periodo.hasta}`} csv={() => inconsistenciasCsv(lista)} disabled={!lista.length} />
         </div>
         {!grupos.length ? <p className="text-sm text-emerald-700 flex items-center gap-1.5"><CheckCircle2 className="w-4 h-4" />Sin inconsistencias en el periodo.</p> : (
           <>

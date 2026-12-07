@@ -13,6 +13,7 @@ import { CALENDAR_URL } from '@/lib/api'
 import { inputCls, segCls, useTheme } from '@/lib/ui'
 import { dinero, edadCache, filtrosIniciales, formatFecha, getIngresos, PRESETS, rango, validateFiltros, type Filtros, type IngresosResponse, type Preset } from '@/lib/ingresos'
 import { MenuButton } from '@/components/MenuButton'
+import { BotonPdf, EncabezadoImpresion } from '@/components/Exportar'
 
 type Modal = { isOpen: boolean; type: StatusModalType; title: string; message: string }
 const REINTENTO_MS = 4000
@@ -114,14 +115,14 @@ function App() {
   const sel = (extra = '') => cn(inputCls, 'h-8 px-2 border', extra)
 
   return (
-    <div className="min-h-screen bg-slate-50/50 p-2 sm:p-3 lg:p-4 flex justify-center items-start font-sans w-full">
+    <div className="min-h-screen bg-slate-50/50 p-2 sm:p-3 lg:p-4 print:p-0 flex justify-center items-start font-sans w-full">
       <Toaster position="top-center" richColors />
-      <Card className="w-full bg-gradient-to-b from-[#F5F8FD] to-white border border-slate-200 rounded-[20px] overflow-hidden p-3 sm:p-4 relative animate__animated animate__fadeIn animate__faster">
-        <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] bg-theme-from/5 rounded-full blur-[80px] animate-blob pointer-events-none z-0"></div>
-        <div className="absolute top-0 left-0 right-0 h-15 bg-gradient-to-b from-theme-light to-transparent pointer-events-none z-0"></div>
+      <Card className="w-full bg-gradient-to-b from-[#F5F8FD] to-white border border-slate-200 rounded-[20px] overflow-hidden p-3 sm:p-4 print:p-0 print:border-0 print:shadow-none print:rounded-none print:bg-none print:bg-white relative animate__animated animate__fadeIn animate__faster">
+        <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] bg-theme-from/5 rounded-full blur-[80px] animate-blob pointer-events-none z-0 print:hidden"></div>
+        <div className="absolute top-0 left-0 right-0 h-15 bg-gradient-to-b from-theme-light to-transparent pointer-events-none z-0 print:hidden"></div>
 
         {/* ── ENCABEZADO ─────────────────────────────────────────────────── */}
-        <div className="flex flex-wrap justify-between items-center mb-3 gap-3 relative z-10">
+        <div className="flex flex-wrap justify-between items-center mb-3 gap-3 relative z-10 print:hidden">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-theme-from to-theme-to flex items-center justify-center shrink-0 shadow-sm border border-black/5 text-white">
               <Landmark className="w-5 h-5" />
@@ -148,7 +149,7 @@ function App() {
         </div>
 
         {/* ── FILTROS (una barra) ─────────────────────────────────────────── */}
-        <div className="relative z-10 border border-slate-200 rounded-xl bg-white px-3 py-2 mb-3">
+        <div className="relative z-10 border border-slate-200 rounded-xl bg-white px-3 py-2 mb-3 print:hidden">
           <div className="flex flex-wrap items-end gap-2">
             <div className="flex flex-wrap gap-1 bg-slate-50 p-0.5 rounded-lg border border-slate-200" role="radiogroup" aria-label="Periodo">
               {PRESETS.map(p => <button key={p.id} type="button" role="radio" aria-checked={preset === p.id} className={segCls(preset === p.id)} onClick={() => elegirPreset(p.id)}>{p.label}</button>)}
@@ -204,6 +205,10 @@ function App() {
           )}
           {data && t && (
             <div className={cn('space-y-2 transition-opacity', loading && 'opacity-50 pointer-events-none')} aria-busy={loading}>
+              <EncabezadoImpresion titulo={`Ingresos (Reporte 03) · ${TABS.find(x => x.id === tab)?.label}`} lineas={[
+                [filtros.responsable && `Responsable: ${filtros.responsable}`, filtros.abogado && `Abogado: ${filtros.abogado}`, filtros.moneda && `Moneda factura: ${filtros.moneda}`,
+                  filtros.concepto === 'honorarios' && 'Solo honorarios', filtros.sin_desglose === 'excluir' ? 'Solo con desglose por abogado' : filtros.sin_desglose === 'solo' ? 'Solo sin desglose por abogado' : ''].filter(Boolean).join(' · '),
+              ]} />
               {/* Totales del periodo en una franja */}
               <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border border-slate-200 rounded-lg bg-white px-3 py-1.5 text-[11px] text-slate-500">
                 <span>Cobrado <b className="text-sm text-slate-900 tabular-nums">{dinero(t.total_mxn)}</b> <span className="text-[10px]">MXN</span></span>
@@ -224,6 +229,7 @@ function App() {
                   : <span title={data.cuadre.nota || 'Con filtros el cuadre contra pagos no aplica.'}>Mostrado {dinero(data.cuadre.repartido_mxn)} de {dinero(data.cuadre.cobrado_pagos_mxn)} MXN cobrados</span>)}
               </div>
 
+              <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
               <div className="flex gap-1 bg-slate-50 p-0.5 rounded-lg border border-slate-200 w-max max-w-full overflow-x-auto" role="tablist" aria-label="Secciones">
                 {TABS.map(x => (
                   <button key={x.id} type="button" role="tab" aria-selected={tab === x.id} onClick={() => setTab(x.id)} className={cn(segCls(tab === x.id), 'flex items-center gap-1.5')}>
@@ -231,6 +237,8 @@ function App() {
                     {x.id === 'conciliacion' && !!incons && <span className="ml-0.5 text-[10px] rounded-full bg-amber-100 text-amber-800 px-1.5">{incons}</span>}
                   </button>
                 ))}
+              </div>
+              <BotonPdf titulo={`Ingresos ${TABS.find(x => x.id === tab)?.label} ${data.periodo.desde} ${data.periodo.hasta}`} />
               </div>
 
               {tab === 'detalle' && <Detalle key={data.generado_en + data.periodo.desde + data.periodo.hasta} data={data} />}
