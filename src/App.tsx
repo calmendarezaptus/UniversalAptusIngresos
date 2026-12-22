@@ -15,6 +15,7 @@ import { opcionesMoneda, useMonedas } from '@/lib/monedas'
 import { dinero, edadCache, filtrosIniciales, formatFecha, getIngresos, monedaReporte, PRESETS, rango, validateFiltros, type Filtros, type IngresosResponse, type Preset } from '@/lib/ingresos'
 import { MenuButton } from '@/components/MenuButton'
 import { BotonPdf, EncabezadoImpresion } from '@/components/Exportar'
+import { impuestoDespacho, usePerfil } from '@/lib/perfil'
 
 type Modal = { isOpen: boolean; type: StatusModalType; title: string; message: string }
 const REINTENTO_MS = 4000
@@ -29,6 +30,8 @@ type Tab = typeof TABS[number]['id']
 const miniLabel = 'text-[10px] font-semibold uppercase tracking-wide text-slate-500'
 
 function App() {
+  // Nombre del impuesto del despacho (IVA, ITBIS…) desde su perfil; los textos lo leen con impuestoDespacho().
+  usePerfil()
   const [theme, setTheme] = useTheme()
   const [organizationId, setOrganizationId] = useState<string | null>(null)
   const monedas = useMonedas(organizationId)
@@ -217,9 +220,9 @@ function App() {
               <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border border-slate-200 rounded-lg bg-white px-3 py-1.5 text-[11px] text-slate-500">
                 <span>Cobrado <b className="text-sm text-slate-900 tabular-nums">{dinero(t.total_mxn)}</b> <span className="text-[10px]">{base}</span></span>
                 <span>Honorarios <b className="text-slate-700 tabular-nums">{dinero(t.honorarios_mxn)}</b></span>
-                <span>IVA hon. <b className="text-slate-700 tabular-nums">{dinero(t.iva_honorarios_mxn)}</b></span>
+                <span>{impuestoDespacho()} hon. <b className="text-slate-700 tabular-nums">{dinero(t.iva_honorarios_mxn)}</b></span>
                 {!data.solo_honorarios && <span>Gastos <b className="text-slate-700 tabular-nums">{dinero(t.gastos_mxn)}</b></span>}
-                {!data.solo_honorarios && <span>IVA gastos <b className="text-slate-700 tabular-nums">{dinero(t.iva_gastos_mxn)}</b></span>}
+                {!data.solo_honorarios && <span>{impuestoDespacho()} gastos <b className="text-slate-700 tabular-nums">{dinero(t.iva_gastos_mxn)}</b></span>}
                 <span>{formatFecha(data.periodo.desde)} – {formatFecha(data.periodo.hasta)}{data.solo_honorarios ? ' · solo honorarios' : ''}</span>
                 <span>{filtrado
                   ? `${data.conteos?.facturas_mostradas ?? 0} de ${data.conteos?.facturas ?? 0} facturas del periodo`
@@ -249,7 +252,7 @@ function App() {
               {tab === 'resumen' && <Resumen data={data} />}
               {tab === 'conciliacion' && <Conciliacion key={data.generado_en} data={data} />}
               <p className="text-[11px] text-slate-500">
-                Base de efectivo: pagos del periodo repartidos en honorarios, IVA y gastos, en {base} al tipo de cambio de cada pago. "—" = cero.
+                Base de efectivo: pagos del periodo repartidos en honorarios, {impuestoDespacho()} y gastos, en {base} al tipo de cambio de cada pago. "—" = cero.
                 {' '}Calculado {edadCache(data.cache?.edad_s)}{data.actualizando || data.cache?.actualizando ? ' (actualizándose en segundo plano)' : ''}.
                 {' '}Solo consulta: desde aquí no se escribe en Aptus ni en Books.
               </p>

@@ -257,7 +257,7 @@ const csvCell = (v: unknown) => {
 const csv = (header: string[], rows: unknown[][]) => '﻿' + [header.map(csvCell).join(','), ...rows.map(r => r.map(csvCell).join(','))].join('\r\n')
 
 // Una fila por factura y abogado (como el Reporte 03); importes en la moneda del reporte.
-export function facturasCsv(rows: FilaFactura[], m = 'MXN'): string {
+export function facturasCsv(rows: FilaFactura[], m = 'MXN', imp = 'IVA'): string {
   const out: unknown[][] = []
   for (const f of rows) {
     const base = [f.responsable, f.cliente, f.factura, f.fecha, STATUS_LABEL[f.status] ?? f.status, f.moneda, f.total_factura, f.cobrado_nativo, f.pagos.map(p => p.numero).join(' '), VIA_LABEL[f.via] ?? f.via]
@@ -267,15 +267,15 @@ export function facturasCsv(rows: FilaFactura[], m = 'MXN'): string {
     for (const a of abogados) out.push([...base, a.abogado, a.sin_desglose ? 'Sí' : '', a.honorarios_mxn, a.iva_honorarios_mxn, a.gastos_mxn, a.iva_gastos_mxn, a.total_mxn, cfdi, problemas])
   }
   return csv(['Responsable', 'Cliente', 'Factura', 'Fecha', 'Estado', 'Moneda', 'Total factura', 'Cobrado (moneda factura)', 'Pagos', 'Origen del detalle',
-    'Abogado', 'Sin desglose', `Honorarios ${m}`, `IVA honorarios ${m}`, `Gastos ${m}`, `IVA gastos ${m}`, `Total ${m}`, 'CFDI', 'Banderas'], out)
+    'Abogado', 'Sin desglose', `Honorarios ${m}`, `${imp} honorarios ${m}`, `Gastos ${m}`, `${imp} gastos ${m}`, `Total ${m}`, 'CFDI', 'Banderas'], out)
 }
 
 // Las dos tablas del resumen en un archivo: por responsable y por abogado, cada una con su total.
-export function resumenCsv(data: Pick<IngresosResponse, 'responsables' | 'resumen_abogados' | 'totales'>): string {
+export function resumenCsv(data: Pick<IngresosResponse, 'responsables' | 'resumen_abogados' | 'totales'>, imp = 'IVA'): string {
   const fila = (seccion: string, nombre: string, sinDesglose: boolean, facturas: number | string, m: Montos) =>
     [seccion, nombre, sinDesglose ? 'Sí' : '', facturas, m.honorarios_mxn, m.iva_honorarios_mxn, m.gastos_mxn, m.iva_gastos_mxn, m.total_mxn]
   const m = monedaReporte(data)
-  return csv(['Sección', 'Nombre', 'Sin desglose', 'Facturas', `Honorarios ${m}`, `IVA honorarios ${m}`, `Gastos ${m}`, `IVA gastos ${m}`, `Total ${m}`], [
+  return csv(['Sección', 'Nombre', 'Sin desglose', 'Facturas', `Honorarios ${m}`, `${imp} honorarios ${m}`, `Gastos ${m}`, `${imp} gastos ${m}`, `Total ${m}`], [
     ...data.responsables.map(r => fila('Por responsable', r.responsable, false, r.facturas, r)),
     fila('Por responsable', 'Total', false, '', data.totales),
     ...data.resumen_abogados.map(a => fila('Por abogado', a.abogado, a.sin_desglose, a.facturas, a)),

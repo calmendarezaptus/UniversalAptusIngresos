@@ -1,3 +1,4 @@
+import { conImpuesto, impuestoDespacho } from '@/lib/perfil'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { CheckCircle2, ChevronRight, ListTree, Search, X } from 'lucide-react'
 import { BotonCsv } from '@/components/Exportar'
@@ -37,7 +38,7 @@ function TablaResumen<T extends Montos & { facturas: number }>({ titulo, columna
       <h2 className="text-xs font-semibold text-slate-700 mb-1">{titulo}</h2>
       <div className={cn(marco, 'max-h-[calc(100vh-120px)]')}>
         <table className="w-full min-w-[640px] text-xs">
-          <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_#e2e8f0]"><tr><th className={th}>{columna}</th><th className={cn(th, 'text-right')}>Facturas</th>{cols.map(c => <th key={c.k} className={cn(th, 'text-right')}>{c.k === 'total_mxn' ? `Total ${total.moneda || 'MXN'}` : c.t}</th>)}</tr></thead>
+          <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_#e2e8f0]"><tr><th className={th}>{columna}</th><th className={cn(th, 'text-right')}>Facturas</th>{cols.map(c => <th key={c.k} className={cn(th, 'text-right')}>{c.k === 'total_mxn' ? `Total ${total.moneda || 'MXN'}` : conImpuesto(c.t, impuestoDespacho())}</th>)}</tr></thead>
           <tbody>
             {filas.map((f, i) => (
               <tr key={i} className="border-b border-slate-100 hover:bg-theme-light/60 text-slate-700">
@@ -60,7 +61,7 @@ export function Resumen({ data }: { data: IngresosResponse }) {
   return (
     <div className="space-y-2">
     <div className="flex justify-end print:hidden">
-      <BotonCsv nombre={`Ingresos resumen ${data.periodo.desde} ${data.periodo.hasta}`} csv={() => resumenCsv(data)} />
+      <BotonCsv nombre={`Ingresos resumen ${data.periodo.desde} ${data.periodo.hasta}`} csv={() => resumenCsv(data, impuestoDespacho())} />
     </div>
     <div className="grid grid-cols-1 2xl:grid-cols-2 print:grid-cols-1 gap-3">
       <TablaResumen titulo="Por responsable de facturación" columna="Responsable" filas={data.responsables} cols={cols} total={data.totales} nombre={f => f.responsable} />
@@ -168,14 +169,14 @@ export function Detalle({ data }: { data: IngresosResponse }) {
             {NIVELES.map((label, n) => <button key={label} type="button" aria-pressed={nivel === n} className={segCls(nivel === n)} onClick={() => verHasta(n)}>{label}</button>)}
           </div>
         </div>
-        <BotonCsv nombre={`Ingresos detalle ${data.periodo.desde} ${data.periodo.hasta}`} csv={() => facturasCsv(facturas, base)} disabled={!facturas.length}>CSV ({facturas.length} facturas)</BotonCsv>
+        <BotonCsv nombre={`Ingresos detalle ${data.periodo.desde} ${data.periodo.hasta}`} csv={() => facturasCsv(facturas, base, impuestoDespacho())} disabled={!facturas.length}>CSV ({facturas.length} facturas)</BotonCsv>
       </div>
       {!arbol.length ? <p className="text-sm text-slate-500">{buscando ? 'Ninguna factura coincide.' : 'No hay cobros en este periodo.'}</p> : (
         <div className={cn(marco, 'max-h-[calc(100vh-120px)] min-h-[320px]')}>
           <table className="w-full min-w-[1050px] table-fixed text-xs">
             <colgroup><col /><col className="w-[150px]" />{cols.map(c => <col key={c.k} className={c.k === 'total_mxn' ? 'w-[140px]' : 'w-[125px]'} />)}</colgroup>
             <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_#e2e8f0]">
-              <tr><th className={th}>Concepto</th><th className={cn(th, 'text-right')}>Cobrado (moneda fact.)</th>{cols.map(c => <th key={c.k} className={cn(th, 'text-right')}>{c.k === 'total_mxn' ? `Total ${base}` : c.t}</th>)}</tr>
+              <tr><th className={th}>Concepto</th><th className={cn(th, 'text-right')}>Cobrado (moneda fact.)</th>{cols.map(c => <th key={c.k} className={cn(th, 'text-right')}>{c.k === 'total_mxn' ? `Total ${base}` : conImpuesto(c.t, impuestoDespacho())}</th>)}</tr>
             </thead>
             <tbody>
               {filas.map(fila => {
