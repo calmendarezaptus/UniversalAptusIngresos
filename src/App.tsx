@@ -11,7 +11,8 @@ import { Conciliacion, Detalle, Resumen } from '@/components/IngresosViews'
 import { cn } from '@/lib/utils'
 import { CALENDAR_URL } from '@/lib/api'
 import { inputCls, segCls, useTheme } from '@/lib/ui'
-import { dinero, edadCache, filtrosIniciales, formatFecha, getIngresos, PRESETS, rango, validateFiltros, type Filtros, type IngresosResponse, type Preset } from '@/lib/ingresos'
+import { opcionesMoneda, useMonedas } from '@/lib/monedas'
+import { dinero, edadCache, filtrosIniciales, formatFecha, getIngresos, monedaReporte, PRESETS, rango, validateFiltros, type Filtros, type IngresosResponse, type Preset } from '@/lib/ingresos'
 import { MenuButton } from '@/components/MenuButton'
 import { BotonPdf, EncabezadoImpresion } from '@/components/Exportar'
 
@@ -30,6 +31,7 @@ const miniLabel = 'text-[10px] font-semibold uppercase tracking-wide text-slate-
 function App() {
   const [theme, setTheme] = useTheme()
   const [organizationId, setOrganizationId] = useState<string | null>(null)
+  const monedas = useMonedas(organizationId)
   const [statusModal, setStatusModal] = useState<Modal>({ isOpen: false, type: 'info', title: '', message: '' })
   useEffect(() => {
     const orgId = new URLSearchParams(window.location.search).get('organization_id')
@@ -108,6 +110,8 @@ function App() {
 
   const incons = data?.inconsistencias?.length ?? 0
   const t = data?.totales
+  // Moneda del reporte: la que manda el servidor (base del despacho); antes de cargar, la del despacho.
+  const base = data ? monedaReporte(data) : monedas.base
   const conCuadre = !!data?.cuadre && typeof data.cuadre.diferencia === 'number'
   const cuadra = conCuadre && Math.abs(data!.cuadre!.diferencia as number) < 0.01
   // Con filtros que podan (responsable, abogado, moneda, desglose) los pagos del periodo ya no son los mostrados.
@@ -133,7 +137,7 @@ function App() {
                 <ThemeMenu theme={theme} setTheme={setTheme} />
                 <MenuButton />
               </div>
-              <p className="text-slate-500 text-xs">Lo cobrado en el periodo por responsable de facturación, en MXN, con su conciliación de CFDI</p>
+              <p className="text-slate-500 text-xs">Lo cobrado en el periodo por responsable de facturación, en {base}, con su conciliación de CFDI</p>
             </div>
           </div>
           <div className="flex gap-2">
@@ -174,7 +178,7 @@ function App() {
               </select></label>
             <label className="flex flex-col gap-0.5"><span className={miniLabel}>Moneda factura</span>
               <select className={sel('w-24')} value={filtros.moneda} onChange={e => set('moneda', e.target.value)}>
-                <option value="">Todas</option><option>MXN</option><option>USD</option><option>EUR</option>
+                <option value="">Todas</option>{opcionesMoneda(monedas, filtros.moneda).map(m => <option key={m}>{m}</option>)}
               </select></label>
             <label className="flex flex-col gap-0.5"><span className={miniLabel}>Concepto</span>
               <select className={sel('w-44')} value={filtros.concepto} onChange={e => set('concepto', e.target.value as Filtros['concepto'])}>
@@ -211,7 +215,7 @@ function App() {
               ]} />
               {/* Totales del periodo en una franja */}
               <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 border border-slate-200 rounded-lg bg-white px-3 py-1.5 text-[11px] text-slate-500">
-                <span>Cobrado <b className="text-sm text-slate-900 tabular-nums">{dinero(t.total_mxn)}</b> <span className="text-[10px]">MXN</span></span>
+                <span>Cobrado <b className="text-sm text-slate-900 tabular-nums">{dinero(t.total_mxn)}</b> <span className="text-[10px]">{base}</span></span>
                 <span>Honorarios <b className="text-slate-700 tabular-nums">{dinero(t.honorarios_mxn)}</b></span>
                 <span>IVA hon. <b className="text-slate-700 tabular-nums">{dinero(t.iva_honorarios_mxn)}</b></span>
                 {!data.solo_honorarios && <span>Gastos <b className="text-slate-700 tabular-nums">{dinero(t.gastos_mxn)}</b></span>}
@@ -222,11 +226,11 @@ function App() {
                   : `${data.conteos?.pagos ?? 0} pagos · ${data.conteos?.facturas ?? 0} facturas`}</span>
                 {data.cuadre && (conCuadre
                   ? <span className={cn('inline-flex items-center gap-1 font-semibold', cuadra ? 'text-emerald-700' : 'text-red-700')}
-                      title={`Cobrado en pagos ${dinero(data.cuadre.cobrado_pagos_mxn)} MXN · repartido ${dinero(data.cuadre.repartido_mxn)} MXN`}>
+                      title={`Cobrado en pagos ${dinero(data.cuadre.cobrado_pagos_mxn)} ${base} · repartido ${dinero(data.cuadre.repartido_mxn)} ${base}`}>
                       {cuadra ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
-                      {cuadra ? 'Cuadra con los pagos' : `Diferencia contra pagos ${dinero(data.cuadre.diferencia as number)} MXN`}
+                      {cuadra ? 'Cuadra con los pagos' : `Diferencia contra pagos ${dinero(data.cuadre.diferencia as number)} ${base}`}
                     </span>
-                  : <span title={data.cuadre.nota || 'Con filtros el cuadre contra pagos no aplica.'}>Mostrado {dinero(data.cuadre.repartido_mxn)} de {dinero(data.cuadre.cobrado_pagos_mxn)} MXN cobrados</span>)}
+                  : <span title={data.cuadre.nota || 'Con filtros el cuadre contra pagos no aplica.'}>Mostrado {dinero(data.cuadre.repartido_mxn)} de {dinero(data.cuadre.cobrado_pagos_mxn)} {base} cobrados</span>)}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
@@ -245,7 +249,7 @@ function App() {
               {tab === 'resumen' && <Resumen data={data} />}
               {tab === 'conciliacion' && <Conciliacion key={data.generado_en} data={data} />}
               <p className="text-[11px] text-slate-500">
-                Base de efectivo: pagos del periodo repartidos en honorarios, IVA y gastos, en MXN al tipo de cambio de cada pago. "—" = cero.
+                Base de efectivo: pagos del periodo repartidos en honorarios, IVA y gastos, en {base} al tipo de cambio de cada pago. "—" = cero.
                 {' '}Calculado {edadCache(data.cache?.edad_s)}{data.actualizando || data.cache?.actualizando ? ' (actualizándose en segundo plano)' : ''}.
                 {' '}Solo consulta: desde aquí no se escribe en Aptus ni en Books.
               </p>

@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 import { inputCls, segCls } from '@/lib/ui'
 import {
   abiertosIngresosHasta, agruparInconsistencias, coincide, dinero, dineroODash, facturasCsv, filasIngresos, filtrarArbol, flattenFacturas, formatFecha,
-  inconsistenciasCsv, NIVELES, PROVEEDOR_LABEL, resumenCsv, SEVERIDAD_LABEL, STATUS_LABEL, sumarMontos, tipoCambio, VIA_LABEL,
+  inconsistenciasCsv, monedaReporte, NIVELES, PROVEEDOR_LABEL, resumenCsv, SEVERIDAD_LABEL, STATUS_LABEL, sumarMontos, tipoCambio, VIA_LABEL,
   type AbogadoMonto, type Factura, type IngresosResponse, type Montos, type Severidad,
 } from '@/lib/ingresos'
 
@@ -23,7 +23,7 @@ const SinDesglose = () => <span title="Factura sin desglose por abogado: el hono
 
 const COLS_MONTOS: { k: keyof Montos; t: string; gasto?: boolean }[] = [
   { k: 'honorarios_mxn', t: 'Honorarios' }, { k: 'iva_honorarios_mxn', t: 'IVA hon.' },
-  { k: 'gastos_mxn', t: 'Gastos', gasto: true }, { k: 'iva_gastos_mxn', t: 'IVA gastos', gasto: true }, { k: 'total_mxn', t: 'Total MXN' },
+  { k: 'gastos_mxn', t: 'Gastos', gasto: true }, { k: 'iva_gastos_mxn', t: 'IVA gastos', gasto: true }, { k: 'total_mxn', t: 'Total' },
 ]
 const colsDe = (soloHonorarios?: boolean) => COLS_MONTOS.filter(c => !(soloHonorarios && c.gasto))
 function MontosCols({ m, cols, dash = false, className }: { m: Montos; cols: typeof COLS_MONTOS; dash?: boolean; className?: string }) {
@@ -37,7 +37,7 @@ function TablaResumen<T extends Montos & { facturas: number }>({ titulo, columna
       <h2 className="text-xs font-semibold text-slate-700 mb-1">{titulo}</h2>
       <div className={cn(marco, 'max-h-[calc(100vh-120px)]')}>
         <table className="w-full min-w-[640px] text-xs">
-          <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_#e2e8f0]"><tr><th className={th}>{columna}</th><th className={cn(th, 'text-right')}>Facturas</th>{cols.map(c => <th key={c.k} className={cn(th, 'text-right')}>{c.t}</th>)}</tr></thead>
+          <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_#e2e8f0]"><tr><th className={th}>{columna}</th><th className={cn(th, 'text-right')}>Facturas</th>{cols.map(c => <th key={c.k} className={cn(th, 'text-right')}>{c.k === 'total_mxn' ? `Total ${total.moneda || 'MXN'}` : c.t}</th>)}</tr></thead>
           <tbody>
             {filas.map((f, i) => (
               <tr key={i} className="border-b border-slate-100 hover:bg-theme-light/60 text-slate-700">
@@ -64,7 +64,7 @@ export function Resumen({ data }: { data: IngresosResponse }) {
     </div>
     <div className="grid grid-cols-1 2xl:grid-cols-2 print:grid-cols-1 gap-3">
       <TablaResumen titulo="Por responsable de facturación" columna="Responsable" filas={data.responsables} cols={cols} total={data.totales} nombre={f => f.responsable} />
-      <TablaResumen titulo="Por abogado (solo honorarios)" columna="Abogado" filas={data.resumen_abogados} cols={colsAbogado} total={sumarMontos(data.resumen_abogados)}
+      <TablaResumen titulo="Por abogado (solo honorarios)" columna="Abogado" filas={data.resumen_abogados} cols={colsAbogado} total={sumarMontos(data.resumen_abogados, monedaReporte(data))}
         nombre={a => <span className={cn(a.sin_desglose && 'italic text-amber-800')}>{a.abogado}{a.sin_desglose && <SinDesglose />}</span>} />
     </div>
     </div>
@@ -109,12 +109,12 @@ function FilaFactura({ f, abierto, onToggle, cols }: { f: Factura; abierto: bool
   )
 }
 
-function FilaAbogado({ a, f, cols }: { a: AbogadoMonto; f: Factura; cols: typeof COLS_MONTOS }) {
-  const tc = tipoCambio(f)
+function FilaAbogado({ a, f, cols, base }: { a: AbogadoMonto; f: Factura; cols: typeof COLS_MONTOS; base: string }) {
+  const tc = tipoCambio(f, base)
   return (
     <tr className={cn('bg-slate-50/70 border-b border-slate-100 text-[11px]', a.sin_desglose ? 'italic text-amber-800' : 'text-slate-600')}>
       <td className="py-0.5 pr-2" style={sangria(4.4)}>{a.abogado}{a.sin_desglose && <SinDesglose />}</td>
-      <td className={cn(num, 'py-0.5')} title={tc && f.moneda !== 'MXN' ? `TC ${tc.toFixed(4)}` : undefined}>
+      <td className={cn(num, 'py-0.5')} title={tc && f.moneda !== base ? `TC ${tc.toFixed(4)}` : undefined}>
         {tc ? <>{dinero(a.total_mxn / tc)} <span className="text-[10px] opacity-60">{f.moneda}</span></> : '—'}
       </td>
       <MontosCols m={a} cols={cols} dash className="py-0.5" />
@@ -122,16 +122,16 @@ function FilaAbogado({ a, f, cols }: { a: AbogadoMonto; f: Factura; cols: typeof
   )
 }
 
-function FilaPagos({ f, span }: { f: Factura; span: number }) {
-  const tc = tipoCambio(f)
+function FilaPagos({ f, span, base }: { f: Factura; span: number; base: string }) {
+  const tc = tipoCambio(f, base)
   const problemas = f.problemas_cfdi ?? []
   const extra = [...problemas.map(p => `${p.descripcion}${p.detalle ? ` (${p.detalle})` : ''}`), ...(f.banderas ?? []).filter(b => !problemas.some(p => p.tipo === b))]
   return (
     <tr className="bg-slate-50/70 border-b border-slate-200 text-[11px] text-slate-500">
       <td colSpan={span} className="pb-1.5 pt-0.5 pr-2" style={sangria(4.4)}>
         <span>Detalle: {VIA_LABEL[f.via] ?? f.via}{f.prebill_id ? ` (Prebill #${f.prebill_id})` : ''}</span>
-        <span> · Total factura {dinero(f.total_factura)} {f.moneda}{tc && f.moneda !== 'MXN' ? ` · TC ${tc.toFixed(4)}` : ''}</span>
-        {!!f.pagos.length && <span> · Pagos: {f.pagos.map(p => `${p.numero} ${formatFecha(p.fecha)} ${dinero(p.aplicado)} ${p.moneda}${p.moneda !== 'MXN' ? ` = ${dinero(p.mxn)} MXN` : ''}`).join(' · ')}</span>}
+        <span> · Total factura {dinero(f.total_factura)} {f.moneda}{tc && f.moneda !== base ? ` · TC ${tc.toFixed(4)}` : ''}</span>
+        {!!f.pagos.length && <span> · Pagos: {f.pagos.map(p => `${p.numero} ${formatFecha(p.fecha)} ${dinero(p.aplicado)} ${p.moneda}${p.moneda !== base ? ` = ${dinero(p.mxn)} ${base}` : ''}`).join(' · ')}</span>}
         {!f.abogados.length && <span className="italic"> · Sin desglose por abogado (factura solo de gastos)</span>}
         {extra.map(t => <span key={t} className="block text-amber-800">• {t}</span>)}
       </td>
@@ -140,6 +140,7 @@ function FilaPagos({ f, span }: { f: Factura; span: number }) {
 }
 
 export function Detalle({ data }: { data: IngresosResponse }) {
+  const base = monedaReporte(data)
   const [texto, setTexto] = useState('')
   const arbol = useMemo(() => filtrarArbol(data.arbol, texto), [data.arbol, texto])
   const [nivel, setNivel] = useState<number | null>(3)
@@ -167,14 +168,14 @@ export function Detalle({ data }: { data: IngresosResponse }) {
             {NIVELES.map((label, n) => <button key={label} type="button" aria-pressed={nivel === n} className={segCls(nivel === n)} onClick={() => verHasta(n)}>{label}</button>)}
           </div>
         </div>
-        <BotonCsv nombre={`Ingresos detalle ${data.periodo.desde} ${data.periodo.hasta}`} csv={() => facturasCsv(facturas)} disabled={!facturas.length}>CSV ({facturas.length} facturas)</BotonCsv>
+        <BotonCsv nombre={`Ingresos detalle ${data.periodo.desde} ${data.periodo.hasta}`} csv={() => facturasCsv(facturas, base)} disabled={!facturas.length}>CSV ({facturas.length} facturas)</BotonCsv>
       </div>
       {!arbol.length ? <p className="text-sm text-slate-500">{buscando ? 'Ninguna factura coincide.' : 'No hay cobros en este periodo.'}</p> : (
         <div className={cn(marco, 'max-h-[calc(100vh-120px)] min-h-[320px]')}>
           <table className="w-full min-w-[1050px] table-fixed text-xs">
             <colgroup><col /><col className="w-[150px]" />{cols.map(c => <col key={c.k} className={c.k === 'total_mxn' ? 'w-[140px]' : 'w-[125px]'} />)}</colgroup>
             <thead className="sticky top-0 z-10 bg-white shadow-[0_1px_0_#e2e8f0]">
-              <tr><th className={th}>Concepto</th><th className={cn(th, 'text-right')}>Cobrado (moneda fact.)</th>{cols.map(c => <th key={c.k} className={cn(th, 'text-right')}>{c.t}</th>)}</tr>
+              <tr><th className={th}>Concepto</th><th className={cn(th, 'text-right')}>Cobrado (moneda fact.)</th>{cols.map(c => <th key={c.k} className={cn(th, 'text-right')}>{c.k === 'total_mxn' ? `Total ${base}` : c.t}</th>)}</tr>
             </thead>
             <tbody>
               {filas.map(fila => {
@@ -189,8 +190,8 @@ export function Detalle({ data }: { data: IngresosResponse }) {
                   </tr>
                 )
                 if (fila.tipo === 'factura') return <FilaFactura key={fila.key} f={fila.f} abierto={fila.abierto} onToggle={() => toggle(fila.key)} cols={cols} />
-                if (fila.tipo === 'abogado') return <FilaAbogado key={fila.key} a={fila.a} f={fila.f} cols={cols} />
-                return <FilaPagos key={fila.key} f={fila.f} span={span} />
+                if (fila.tipo === 'abogado') return <FilaAbogado key={fila.key} a={fila.a} f={fila.f} cols={cols} base={base} />
+                return <FilaPagos key={fila.key} f={fila.f} span={span} base={base} />
               })}
             </tbody>
             <tfoot className="sticky bottom-0 bg-slate-100 font-semibold text-slate-900 shadow-[0_-1px_0_#cbd5e1]">

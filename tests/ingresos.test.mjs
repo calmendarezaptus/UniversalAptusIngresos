@@ -105,6 +105,11 @@ test('tipo de cambio: MXN = 1, el del CFDI si viene, si no el de los pagos; sin 
   assert.equal(lib.tipoCambio(usd), 19)
   assert.equal(lib.tipoCambio({ ...usd, cfdi: { tipo_cambio: 18.5 } }), 18.5)
   assert.equal(lib.tipoCambio({ ...usd, pagos: [] }), null)
+  // Ríos Legal: el reporte viene en DOP; una factura en DOP es 1 y una en USD toma el TC implícito a DOP
+  assert.equal(lib.tipoCambio(factura({ moneda: 'DOP' }), 'DOP'), 1)
+  assert.equal(lib.tipoCambio(factura({ moneda: 'USD', pagos: [{ numero: '1', fecha: 'x', aplicado: 100, moneda: 'USD', mxn: 6000 }] }), 'DOP'), 60)
+  assert.equal(lib.monedaReporte({ totales: { moneda: 'DOP' } }), 'DOP')
+  assert.equal(lib.monedaReporte({}), 'MXN')
 })
 
 test('dinero, "—" para cero y suma del resumen por abogado', () => {
@@ -128,4 +133,7 @@ test('CSV del resumen: responsables y abogados, cada uno con su total', () => {
   assert.equal(lineas[2], 'Por responsable,Total,,,300,48,0,0,348')
   assert.equal(lineas[4], 'Por abogado,Ana Socia,Sí,1,200,32,0,0,232')
   assert.equal(lineas[5], 'Por abogado,Total,,,300,48,0,0,348')
+  const dop = (t) => ({ ...m(t), moneda: 'DOP' })
+  const lineasDop = lib.resumenCsv({ totales: dop(300), responsables: [], resumen_abogados: [{ abogado: 'Katia', sin_desglose: false, facturas: 1, ...dop(300) }] }).replace('\ufeff', '').split('\r\n')
+  assert.equal(lineasDop[0], 'Sección,Nombre,Sin desglose,Facturas,Honorarios DOP,IVA honorarios DOP,Gastos DOP,IVA gastos DOP,Total DOP')
 })

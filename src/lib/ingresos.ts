@@ -1,6 +1,7 @@
 import { API_BASE } from './api'
 
-// Reporte 03 de ReportesSandbox (ingresos por responsable de facturación, base de efectivo, en MXN) vía
+// Reporte 03 de ReportesSandbox (ingresos por responsable de facturación, base de efectivo, en la moneda base del despacho:
+// MXN en Sandbox, DOP en Ríos Legal; la trae totales.moneda; los campos *_mxn guardan esa moneda aunque se llamen así) vía
 // aptus_report_services. Solo lectura. Los importes ya vienen repartidos por el servidor; aquí solo se
 // presentan, se aplanan para CSV y se agrupan las inconsistencias.
 export interface Montos { moneda: string; honorarios_mxn: number; iva_honorarios_mxn: number; gastos_mxn: number; iva_gastos_mxn: number; total_mxn: number }
@@ -188,10 +189,13 @@ export function abiertosIngresosHasta(arbol: NodoMoneda[], hasta: number): Set<s
   return s
 }
 
-// Tipo de cambio de la factura: el del CFDI si lo trae; si no, el implícito de sus pagos (MXN / aplicado).
-// MXN = 1. null si no se puede saber.
-export function tipoCambio(f: Factura): number | null {
-  if (f.moneda === 'MXN') return 1
+// Moneda en la que viene el reporte (la base del despacho); sin dato, MXN como antes.
+export const monedaReporte = (d: { totales?: { moneda?: string } | null } | null | undefined) => (d?.totales?.moneda || 'MXN').toUpperCase()
+
+// Tipo de cambio de la factura a la moneda del reporte: el del CFDI si lo trae; si no, el implícito de sus pagos
+// (en moneda del reporte / aplicado). Misma moneda = 1. null si no se puede saber.
+export function tipoCambio(f: Factura, base = 'MXN'): number | null {
+  if (f.moneda === base) return 1
   const tc = Number((f.cfdi as { tipo_cambio?: unknown } | null | undefined)?.tipo_cambio)
   if (Number.isFinite(tc) && tc > 0) return tc
   const aplicado = f.pagos.reduce((s, p) => s + (Number(p.aplicado) || 0), 0)
@@ -200,12 +204,12 @@ export function tipoCambio(f: Factura): number | null {
 }
 
 // Pie del resumen por abogado (la API no lo trae).
-export function sumarMontos(filas: Montos[]): Montos {
+export function sumarMontos(filas: Montos[], moneda = filas[0]?.moneda || 'MXN'): Montos {
   const r2 = (n: number) => Math.round(n * 100) / 100
   return filas.reduce<Montos>((t, f) => ({
-    moneda: 'MXN', honorarios_mxn: r2(t.honorarios_mxn + f.honorarios_mxn), iva_honorarios_mxn: r2(t.iva_honorarios_mxn + f.iva_honorarios_mxn),
+    moneda, honorarios_mxn: r2(t.honorarios_mxn + f.honorarios_mxn), iva_honorarios_mxn: r2(t.iva_honorarios_mxn + f.iva_honorarios_mxn),
     gastos_mxn: r2(t.gastos_mxn + f.gastos_mxn), iva_gastos_mxn: r2(t.iva_gastos_mxn + f.iva_gastos_mxn), total_mxn: r2(t.total_mxn + f.total_mxn),
-  }), { moneda: 'MXN', honorarios_mxn: 0, iva_honorarios_mxn: 0, gastos_mxn: 0, iva_gastos_mxn: 0, total_mxn: 0 })
+  }), { moneda, honorarios_mxn: 0, iva_honorarios_mxn: 0, gastos_mxn: 0, iva_gastos_mxn: 0, total_mxn: 0 })
 }
 
 // ── Inconsistencias ──
@@ -252,8 +256,8 @@ const csvCell = (v: unknown) => {
 }
 const csv = (header: string[], rows: unknown[][]) => '﻿' + [header.map(csvCell).join(','), ...rows.map(r => r.map(csvCell).join(','))].join('\r\n')
 
-// Una fila por factura y abogado (como el Reporte 03); importes en MXN.
-export function facturasCsv(rows: FilaFactura[]): string {
+// Una fila por factura y abogado (como el Reporte 03); importes en la moneda del reporte.
+export function facturasCsv(rows: FilaFactura[], m = 'MXN'): string {
   const out: unknown[][] = []
   for (const f of rows) {
     const base = [f.responsable, f.cliente, f.factura, f.fecha, STATUS_LABEL[f.status] ?? f.status, f.moneda, f.total_factura, f.cobrado_nativo, f.pagos.map(p => p.numero).join(' '), VIA_LABEL[f.via] ?? f.via]
@@ -263,18 +267,19 @@ export function facturasCsv(rows: FilaFactura[]): string {
     for (const a of abogados) out.push([...base, a.abogado, a.sin_desglose ? 'Sí' : '', a.honorarios_mxn, a.iva_honorarios_mxn, a.gastos_mxn, a.iva_gastos_mxn, a.total_mxn, cfdi, problemas])
   }
   return csv(['Responsable', 'Cliente', 'Factura', 'Fecha', 'Estado', 'Moneda', 'Total factura', 'Cobrado (moneda factura)', 'Pagos', 'Origen del detalle',
-    'Abogado', 'Sin desglose', 'Honorarios MXN', 'IVA honorarios MXN', 'Gastos MXN', 'IVA gastos MXN', 'Total MXN', 'CFDI', 'Banderas'], out)
+    'Abogado', 'Sin desglose', `Honorarios ${m}`, `IVA honorarios ${m}`, `Gastos ${m}`, `IVA gastos ${m}`, `Total ${m}`, 'CFDI', 'Banderas'], out)
 }
 
 // Las dos tablas del resumen en un archivo: por responsable y por abogado, cada una con su total.
 export function resumenCsv(data: Pick<IngresosResponse, 'responsables' | 'resumen_abogados' | 'totales'>): string {
   const fila = (seccion: string, nombre: string, sinDesglose: boolean, facturas: number | string, m: Montos) =>
     [seccion, nombre, sinDesglose ? 'Sí' : '', facturas, m.honorarios_mxn, m.iva_honorarios_mxn, m.gastos_mxn, m.iva_gastos_mxn, m.total_mxn]
-  return csv(['Sección', 'Nombre', 'Sin desglose', 'Facturas', 'Honorarios MXN', 'IVA honorarios MXN', 'Gastos MXN', 'IVA gastos MXN', 'Total MXN'], [
+  const m = monedaReporte(data)
+  return csv(['Sección', 'Nombre', 'Sin desglose', 'Facturas', `Honorarios ${m}`, `IVA honorarios ${m}`, `Gastos ${m}`, `IVA gastos ${m}`, `Total ${m}`], [
     ...data.responsables.map(r => fila('Por responsable', r.responsable, false, r.facturas, r)),
     fila('Por responsable', 'Total', false, '', data.totales),
     ...data.resumen_abogados.map(a => fila('Por abogado', a.abogado, a.sin_desglose, a.facturas, a)),
-    fila('Por abogado', 'Total', false, '', sumarMontos(data.resumen_abogados)),
+    fila('Por abogado', 'Total', false, '', sumarMontos(data.resumen_abogados, m)),
   ])
 }
 
